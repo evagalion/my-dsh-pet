@@ -43,10 +43,11 @@ function realAudioPath(file) {
   }
 }
 
-// 「开始干活」只在真正从闲下来切过去时响，从"在想/在收尾"转过来不算新一轮，免得一直说话。
-// 12-10 加 organizing：Grok build 跑长命令时会话是断续写的，phase 会长时间停在 organizing
-// 再切回 working；不把 organizing 当"新一轮起点"，working 提醒就永远被 FRESH_START 拦掉。
-const FRESH_START = new Set(['idle', 'success', 'error', 'waiting', 'organizing'])
+// 「开始干活」在从闲下来/在想/在收尾切过去时响，避免 thinking↔organizing 之间反复说话。
+// 12-10 实测 state.log：Grok 下真实序列是 workbuddy thinking → cursor working，
+// prev 是 thinking 不是 idle；原集合不含 thinking 导致"开始干活"提醒被第470行整个拦掉。
+// 故把 thinking/organizing 都算新一轮起点。去重靠 changed + 每 agent 的 minGapMs 兜底。
+const FRESH_START = new Set(['idle', 'success', 'error', 'waiting', 'thinking', 'organizing'])
 
 let lastAt = 0
 let prevPhase = 'idle'
@@ -466,14 +467,39 @@ function play(cfg, s) {
   armed = true
   prevPhase = s.phase
   prevSource = s.source || 'none'
-  if (!event || !changed || first) return false
+
+  // 诊断日志（12-10）：记录提醒判定的每一步，排查"任务状态不提醒"。保留最近 400 行。
+  const voiceOk = mode === 'voice' && (edgeAvailable(cfg) || kokoroAvailable(cfg) || canSpeak())
+  const sdbg = (decision) => {
+    try {
+      const fsx = require('node:fs')
+      const fx = require('node:path').join(require('electron').app.getPath('userData'), 'sfx.log')
+      let ln = JSON.stringify({ ts: Date.now(), phase: s.phase, source: s.source, prev, event, changed, first, mode, voiceOk, decision }) + '\n'
+      try {
+        const pv = fsx.readFileSync(fx, 'utf8').split('\n').filter(Boolean)
+        if (pv.length > 400) ln = pv.slice(-399).join('\n') + '\n' + ln
+        else if (pv.length) ln = pv.join('\n') + '\n' + ln
+      } catch (e) {}
+      fsx.writeFileSync(fx, ln)
+    } catch (e) {}
+  }
+
+  if (!event || !changed || first) {
+    sdbg(!event ? 'no-event' : !changed ? 'no-change' : 'first')
+    return false
+  }
 
   // working 只认"新一轮"，thinking/organizing 之间来回切不响
-  if (s.phase === 'working' && !FRESH_START.has(prev)) return false
+  if (s.phase === 'working' && !FRESH_START.has(prev)) {
+    sdbg('working-blocked-by-fresh')
+    return false
+  }
 
-  if (mode === 'voice' && (edgeAvailable(cfg) || kokoroAvailable(cfg) || canSpeak())) {
+  if (voiceOk) {
+    sdbg('speak')
     return speak(cfg, s, event)
   }
+  sdbg('tone')
   return tone(cfg, s.source || 'workbuddy', event) // 语音不可用就退回音效
 }
 
