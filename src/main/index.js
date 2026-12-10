@@ -1924,6 +1924,21 @@ function applyOccasion(now) {
 }
 
 function pushState(s, force) {
+  // 状态诊断日志（12-10 加）：记录 watcher 推出的 agent 状态序列，排查"任务状态不提醒"。
+  // 每 1s 轮询但只在状态变化/每 10s 才推到这里，量很小；保留最近 400 行。
+  if (!SELFTEST && s) {
+    try {
+      const fsx = require('node:fs')
+      const fx = require('node:path').join(app.getPath('userData'), 'state.log')
+      let ln = JSON.stringify({ ts: Date.now(), src: s.source, phase: s.phase, project: s.project, step: (s.step || '').slice(0, 40) }) + '\n'
+      try {
+        const pv = fsx.readFileSync(fx, 'utf8').split('\n').filter(Boolean)
+        if (pv.length > 400) ln = pv.slice(-399).join('\n') + '\n' + ln
+        else if (pv.length) ln = pv.join('\n') + '\n' + ln
+      } catch (e) {}
+      fsx.writeFileSync(fx, ln)
+    } catch (e) {}
+  }
   // 毒舌事件触发：失败、切任务时损一句。只在自检之外，且状态真的变了才触发。
   if (!SELFTEST && s && win && !win.isDestroyed()) {
     const prevPhase = lastKnown.phase

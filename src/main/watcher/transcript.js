@@ -106,21 +106,25 @@ function readTail(file, size) {
       if (i === lines.length - 1 && size > len) continue // 尾巴上截断的半行
       if (!o || (!o.role && !o.type)) continue
       const ty = String(o.type || '')
-      out.role = String(o.role || o.type)
-      // 两个工具都会在一轮结束时打标记：Cursor 写 {"type":"turn_ended","status":"success"}，
-      // CodeBuddy 写 turn-metrics。看到它 = 这轮真的跑完了，不用再靠"多久没写文件"猜。
-      out.turnEnded = /turn_ended|turn-metrics/i.test(ty)
-      out.status = String(o.status || o.result || '')
+      const role = String(o.role || o.type)
       const c = (o.message && o.message.content) || o.content
-      if (Array.isArray(c)) {
-        for (const p of c) {
-          if (p && /tool/i.test(String(p.type || ''))) {
-            out.wantsTool = true
-            break
-          }
-        }
+      const hasTool = Array.isArray(c) && c.some((p) => p && /tool/i.test(String(p.type || '')))
+
+      // 第一条有效消息 = 最后一条，决定 role / turnEnded / status（"这轮最后是谁在说"）
+      if (!out.role) {
+        out.role = role
+        // 两个工具都会在一轮结束时打标记：Cursor 写 {"type":"turn_ended","status":"success"}，
+        // CodeBuddy 写 turn-metrics。看到它 = 这轮真的跑完了，不用再靠"多久没写文件"猜。
+        out.turnEnded = /turn_ended|turn-metrics/i.test(ty)
+        out.status = String(o.status || o.result || '')
       }
-      break
+      // tool_use 往前多扫几条：Grok build 把"工具调用"和"文字回复"拆成两条 assistant 消息，
+      // 最后一条是 text 会把前面的 tool_use 盖掉。连续几条里只要出现过 tool，就算还在跑工具。
+      if (hasTool) out.wantsTool = true
+      if (out.wantsTool) break // 已确认在跑工具，不用再往前
+      // 只往回扫最近 4 条 assistant 消息，够了；遇到 user 说明到上一轮了，停
+      if (role === 'user') break
+      if (lines.length - i > 5) break
     }
   } catch {
     /* ignore */

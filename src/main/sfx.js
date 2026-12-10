@@ -43,8 +43,10 @@ function realAudioPath(file) {
   }
 }
 
-// 「开始干活」只在真正从闲下来切过去时响，从"在想/在收尾"转过来不算新一轮，免得一直说话
-const FRESH_START = new Set(['idle', 'success', 'error', 'waiting'])
+// 「开始干活」只在真正从闲下来切过去时响，从"在想/在收尾"转过来不算新一轮，免得一直说话。
+// 12-10 加 organizing：Grok build 跑长命令时会话是断续写的，phase 会长时间停在 organizing
+// 再切回 working；不把 organizing 当"新一轮起点"，working 提醒就永远被 FRESH_START 拦掉。
+const FRESH_START = new Set(['idle', 'success', 'error', 'waiting', 'organizing'])
 
 let lastAt = 0
 let prevPhase = 'idle'
