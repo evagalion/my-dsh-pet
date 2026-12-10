@@ -10,6 +10,10 @@ const { stepsOf, stepText } = require('./steps')
 
 const DB = path.join(os.homedir(), '.cursor', 'ai-tracking', 'ai-code-tracking.db')
 const PROJECTS = path.join(os.homedir(), '.cursor', 'projects')
+// Cursor 升级到 Grok build 后，agent 会话搬到了 ~/.grok/agent-host-daemon/projects，
+// 旧的 ~/.cursor/projects 不再写新会话。会话格式（agent-transcripts/*.jsonl）没变，
+// 所以两个路径都查，取最新的一份，新老版本都能认。
+const GROK_PROJECTS = path.join(os.homedir(), '.grok', 'agent-host-daemon', 'projects')
 
 // 判定逻辑（关键：不能只看"多久没写文件"，那样跑完了还会挂很久的"整理中"）
 //   1. 20s 内还在写             -> working
@@ -49,7 +53,11 @@ function query(sql) {
 
 // 会话记录比 ai_code_hashes 更准：它在 agent 一开口就开始写，而且能拿到"在处理哪个问题"
 function bestTranscript() {
-  const s = newestProject(PROJECTS, { depth: 2, dirName: 'agent-transcripts' })
+  const opts = { depth: 2, dirName: 'agent-transcripts' }
+  const oldS = newestProject(PROJECTS, opts)
+  const grokS = newestProject(GROK_PROJECTS, opts)
+  // 两版都可能存在，取 mtime 更新的那份（谁在写就用谁）
+  const s = !oldS ? grokS : !grokS ? oldS : grokS.mtime > oldS.mtime ? grokS : oldS
   if (!s) return null
   const h = readHead(s.file, s.mtime, s.size)
   const steps = stepsOf('cursor', s.file, { cwd: h.cwd, limit: STEP_LIMIT })
@@ -119,4 +127,4 @@ function createCursorWatcher() {
   return { poll }
 }
 
-module.exports = { createCursorWatcher, DB, PROJECTS }
+module.exports = { createCursorWatcher, DB, PROJECTS, GROK_PROJECTS }

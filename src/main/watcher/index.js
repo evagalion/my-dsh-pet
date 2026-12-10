@@ -7,7 +7,7 @@ const os = require('node:os')
 const { createWorkBuddyWatcher } = require('./workbuddy')
 const { createCursorWatcher } = require('./cursor')
 const { createCodeBuddyWatcher, PROJECTS: CB_PROJECTS } = require('./codebuddy')
-const { PROJECTS: CURSOR_PROJECTS } = require('./cursor')
+const { PROJECTS: CURSOR_PROJECTS, GROK_PROJECTS } = require('./cursor')
 
 // 优先级：出错 > 等你 > 工作中 > 整理 > 思考 > 空闲
 const RANK = { error: 6, waiting: 5, working: 4, organizing: 3, thinking: 2, success: 1, idle: 0 }
@@ -119,34 +119,37 @@ function createWatcher(config) {
 
     // Cursor 会话在 <项目>/agent-transcripts/<会话> 两层下面，fs.watch 不递归，
     // 所以每个项目挂一层 agent-transcripts，再挑最近改过的几个会话目录挂上。
-    try {
-      for (const d of fs.readdirSync(CURSOR_PROJECTS, { withFileTypes: true })) {
-        if (!d.isDirectory() || d.name.startsWith('.')) continue
-        const at = path.join(CURSOR_PROJECTS, d.name, 'agent-transcripts')
-        let subs
-        try {
-          subs = fs.readdirSync(at, { withFileTypes: true })
-        } catch {
-          continue
+    // Grok build 把会话搬到了 ~/.grok/agent-host-daemon/projects，两个根都挂。
+    for (const root of [CURSOR_PROJECTS, GROK_PROJECTS]) {
+      try {
+        for (const d of fs.readdirSync(root, { withFileTypes: true })) {
+          if (!d.isDirectory() || d.name.startsWith('.')) continue
+          const at = path.join(root, d.name, 'agent-transcripts')
+          let subs
+          try {
+            subs = fs.readdirSync(at, { withFileTypes: true })
+          } catch {
+            continue
+          }
+          dirs.push(at)
+          const recent = subs
+            .filter((s) => s.isDirectory() && !s.name.startsWith('.'))
+            .map((s) => {
+              let m = 0
+              try {
+                m = fs.statSync(path.join(at, s.name)).mtimeMs
+              } catch {
+                /* ignore */
+              }
+              return { name: s.name, m }
+            })
+            .sort((a, b) => b.m - a.m)
+            .slice(0, 8)
+          for (const s of recent) dirs.push(path.join(at, s.name))
         }
-        dirs.push(at)
-        const recent = subs
-          .filter((s) => s.isDirectory() && !s.name.startsWith('.'))
-          .map((s) => {
-            let m = 0
-            try {
-              m = fs.statSync(path.join(at, s.name)).mtimeMs
-            } catch {
-              /* ignore */
-            }
-            return { name: s.name, m }
-          })
-          .sort((a, b) => b.m - a.m)
-          .slice(0, 8)
-        for (const s of recent) dirs.push(path.join(at, s.name))
+      } catch {
+        /* ignore */
       }
-    } catch {
-      /* ignore */
     }
 
     // CodeBuddy 的 jsonl 就在项目目录第一层
