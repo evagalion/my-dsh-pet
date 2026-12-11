@@ -1025,6 +1025,11 @@
       ]
     }
   },
+  "meeting": {
+    "enabled": true,
+    "pollMs": 5000,
+    "procs": ["TencentMeeting", "wemeet", "WeMeet"]
+  },
   "snark": {
     "enabled": true,
     "idleEnabled": true,

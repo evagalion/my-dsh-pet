@@ -25,6 +25,7 @@ const lonely = require('./lonely')
 const note = require('./note')
 const evolve = require('./evolve')
 const snark = require('./snark')
+const meeting = require('./meeting')
 const music = require('./music')
 const aquarium = require('./aquarium')
 const heapguard = require('./heapguard')
@@ -809,6 +810,9 @@ function doMeme() {
 // 把 snark 吐出的事件在鱼身上演出来：气泡压住状态机几秒 + 播动画 + 语音。
 function fireSnark(ev) {
   if (!ev || !win || win.isDestroyed()) return
+  // 开会中闭嘴：毒舌事件/定时两条路径都收敛到这里，一道门禁全拦掉。
+  // 只拦毒舌——状态提醒语音走 sfx.play 另一条路，不受影响。
+  if (meeting.isActive()) return
   win.webContents.send('pet:snark', ev)
   if (ev.line) sfx.speakText(cfg, ev.line)
 }
@@ -2551,6 +2555,24 @@ app.whenReady().then(() => {
               return false
             }
           })(),
+          // 开会静音毒舌：会议进程检测（纯函数喂样本，不真跑 pgrep）+ 门禁接线到位
+          meetingOk: (() => {
+            try {
+              const snap = meeting.snapshot()
+              const disabled = meeting.cfgOf({ meeting: { enabled: false } }).enabled === false
+              const custom = meeting.cfgOf({ meeting: { procs: ['Foo'] } }).procs
+              return (
+                snap.parseHitOk === true &&
+                snap.defaultProcs.indexOf('TencentMeeting') >= 0 &&
+                typeof snap.active === 'boolean' &&
+                disabled === true &&
+                custom.length === 1 && custom[0] === 'Foo' &&
+                typeof meeting.detectNow === 'function' && typeof meeting.isActive === 'function'
+              )
+            } catch (e) {
+              return false
+            }
+          })(),
           // 听歌一起蹦：Apple 状态解析 + 网易云切歌判定 + 歌名占位符都到位（不真读文件/不查系统）
           musicOk: (() => {
             try {
@@ -2787,6 +2809,8 @@ app.whenReady().then(() => {
       setTimeout(musicLoop, (cfg.music && cfg.music.pollMs) || 4000)
     }
     setTimeout(musicLoop, 3000)
+    // 会议检测：周期跑 pgrep 看腾讯会议/企微会议进程，毒舌据此自动闭嘴。
+    try { meeting.start(cfg) } catch (e) { /* 检测失败不影响主流程 */ }
   }
   const tick = async () => {
     try {
